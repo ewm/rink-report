@@ -538,6 +538,48 @@ svg {
   color: var(--m-muted);
 }
 
+.mb-apple {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0 8px;
+}
+
+.mb-apple .mb-hint {
+  margin-top: 10px;
+}
+
+.mb-apple-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 2px 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--m-text);
+}
+
+.mb-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #3DD68C;
+}
+
+.mb-link-quiet {
+  color: var(--m-muted);
+}
+
+.mb-sheet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mb-sheet-list .mb-row {
+  border-radius: var(--m-radius-sm);
+  background: var(--m-surface-2);
+}
+
 .mb-group-title {
   margin: 20px 4px 8px;
   font-size: 13px;

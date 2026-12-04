@@ -26,6 +26,14 @@ window.RINK_CONFIG = {
   // text that shares a column with numbers. Left blank, it reads by tab name.
   gids: { settings: "1160090892", teams: "239776309", schedule: "1739208952", stats: "703037060", rinks: "1202177208", sponsors: "95128319" },
 
+  // Apple Music for the Rink Music board (staff page). Optional.
+  // "token" is the developer key from a paid Apple Developer account. Left
+  // blank, the board plays song files only and the Link Apple Music button
+  // is greyed out. A key lasts 6 months at most, then needs replacing here.
+  // "playlist" is the name of the team playlist; it is listed first when
+  // adding songs.
+  appleMusic: { token: "", playlist: "West Seneca Wings 2026-27" },
+
   // How often the page re-checks the sheet, in seconds, while it's on screen.
   refreshSeconds: 120,
 

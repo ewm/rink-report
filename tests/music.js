@@ -2,7 +2,9 @@
  * Checks for the Rink Music board (docs/wswings12u/staff/music/).
  *
  * Runs in headless Chromium against a local server. Songs are made on the
- * fly as WAV tones, so there are no audio fixtures to keep.
+ * fly as WAV tones, so there are no audio fixtures to keep. Apple Music is
+ * a stand-in (FAKE_MUSICKIT below): these checks prove the board makes the
+ * right calls, not that Apple's real service answers them.
  *
  *   cd tests
  *   node music.js
@@ -174,6 +176,10 @@ async function page(base) {
 
   check(/Added 4 songs/.test(msg), "adding four files says Added 4 songs");
   check(await p.locator(".mb-row").count() === 4, "four songs listed");
+
+  // No Apple key in config.js: the option shows but can't be tapped.
+  check(await p.locator('[data-action="apple-link"]').isDisabled(), "with no Apple key, Link Apple Music is greyed out");
+  check(/appleMusic\.token/.test(await p.textContent(".mb-apple .mb-hint")), "the hint names where the key goes");
   check((await p.textContent(".mb-row-name")) === "Test Song 1", "titles are cleaned up");
 
   // Adding the same files again makes no duplicates.
@@ -323,6 +329,207 @@ async function page(base) {
   await browser.close();
 }
 
+/**
+ * A stand-in for Apple's MusicKit script. Two playlists; the team one has
+ * three songs split over two pages so the "next" link gets followed.
+ * Every call is kept on window.__apple for the checks to read.
+ */
+const FAKE_MUSICKIT = `
+  (function () {
+    const log = { configure: null, queue: [], stops: 0, paths: [] };
+
+    const track = (id, name) => ({
+      id: "i." + id,
+      attributes: { name: name, artistName: "Test Artist", durationInMillis: 200000, playParams: { id: "i." + id, catalogId: id } }
+    });
+
+    const kit = {
+      isAuthorized: false,
+      volume: 1,
+      currentPlaybackTime: 0,
+      currentPlaybackDuration: 200,
+      authorize: async function () { kit.isAuthorized = true; return "user-token"; },
+      unauthorize: async function () { kit.isAuthorized = false; },
+      setQueue: async function (options) { log.queue.push(options); kit.currentPlaybackTime = options.startTime; },
+      stop: async function () { log.stops++; },
+      addEventListener: function () {},
+      api: {
+        music: async function (path, params) {
+          log.paths.push(path);
+
+          if (path === "/v1/me/library/playlists") {
+            return { data: { data: [
+              { id: "p.other", attributes: { name: "Road Trip" } },
+              { id: "p.wings", attributes: { name: "Test Wings Playlist" } }
+            ] } };
+          }
+
+          if (path === "/v1/me/library/playlists/p.wings/tracks") {
+            return { data: { data: [track("111", "Apple Song One"), track("222", "Apple Song Two")], next: "/v1/me/library/playlists/p.wings/tracks?offset=2" } };
+          }
+
+          if (path === "/v1/me/library/playlists/p.wings/tracks?offset=2") {
+            return { data: { data: [track("333", "Apple Song Three")] } };
+          }
+
+          return { data: { data: [] } };
+        }
+      }
+    };
+
+    window.__apple = log;
+
+    window.MusicKit = {
+      PlaybackStates: { ended: 5, completed: 10 },
+      configure: async function (options) { log.configure = options; return kit; },
+      getInstance: function () { return kit; }
+    };
+
+    document.dispatchEvent(new Event("musickitloaded"));
+  })();
+`;
+
+/**
+ * Browser checks on the Apple Music option, with a key in config.js and
+ * the stand-in MusicKit above.
+ *
+ * @param {string} base
+ */
+async function applePage(base) {
+  console.log("apple music");
+
+  const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"] });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const p = await ctx.newPage();
+  const errors = [];
+
+  p.on("pageerror", (e) => errors.push(e.message));
+
+  // Give the team a key and a playlist name, on top of its real config.
+  await p.route("**/wswings12u/config.js", async (route) => {
+    const real = await route.fetch();
+    const body = (await real.text()) + '\nwindow.RINK_CONFIG.appleMusic = { token: "test-key", playlist: "Test Wings Playlist" };';
+
+    await route.fulfill({ contentType: "text/javascript", body });
+  });
+
+  await p.route("https://js-cdn.music.apple.com/**", (route) => {
+    route.fulfill({ contentType: "text/javascript", body: FAKE_MUSICKIT });
+  });
+
+  await p.goto(base + "/wswings12u/staff/music/");
+  await p.click('[data-action="view"][data-id="setup"]');
+  await p.waitForSelector('[data-action="apple-link"]:not([disabled])');
+
+  check(true, "with a key, Link Apple Music can be tapped");
+  check((await p.evaluate(() => window.__apple.configure.developerToken)) === "test-key", "the key from config.js is handed to Apple");
+
+  await p.click('[data-action="apple-link"]');
+  await p.waitForSelector(".mb-apple-status");
+  check(/Apple Music is linked/.test(await p.textContent(".mb-apple-status")), "after signing in, Setup says Apple Music is linked");
+
+  // The playlist picker lists the team playlist first.
+  await p.click('[data-action="apple-playlists"]');
+  await p.waitForSelector(".mb-sheet");
+  check(await p.locator(".mb-sheet .mb-row").count() === 2, "the picker lists both playlists");
+  check((await p.locator(".mb-sheet .mb-row-name").first().textContent()) === "Test Wings Playlist", "the team playlist from config.js is first");
+
+  // Let the sheet finish sliding up before the picture.
+  await p.waitForTimeout(300);
+  await p.screenshot({ path: path.join(__dirname, "out", "music-apple-playlists.png") });
+
+  await p.click('.mb-sheet [data-action="apple-import"][data-id="p.wings"]');
+  await p.waitForFunction(() => document.querySelector(".mb-msg") && /Added 3 songs/.test(document.querySelector(".mb-msg").textContent));
+  check(await p.locator(".mb-row").count() === 3, "all three songs come in, across both pages");
+  check(/Apple Music/.test(await p.locator(".mb-row-meta").first().textContent()), "an Apple Music song is marked as one");
+
+  // Adding the same playlist again makes no duplicates.
+  await p.click('[data-action="apple-playlists"]');
+  await p.click('.mb-sheet [data-action="apple-import"][data-id="p.wings"]');
+  await p.waitForFunction(() => document.querySelector(".mb-msg") && /3 were already here/.test(document.querySelector(".mb-msg").textContent));
+  check(await p.locator(".mb-row").count() === 3, "re-adding the playlist doesn't duplicate songs");
+
+  // Song One -> Whistle with the hook at 0:12.
+  await p.click('.mb-row:has-text("Apple Song One")');
+  await p.click('.is-open [data-action="set-moment"][data-value="whistle"]');
+
+  for (let i = 0; i < 12; i++) {
+    await p.click('.is-open [data-action="nudge"][data-by="1"]');
+  }
+
+  check((await p.textContent(".is-open .mb-hook-time")) === "0:12.0", "an Apple Music song takes a hook like any other");
+
+  // Mark hook reads Apple Music's own play position.
+  await p.click('.is-open [data-action="preview"]');
+  await p.waitForTimeout(300);
+  await p.evaluate(() => { window.MusicKit.getInstance().currentPlaybackTime = 41.3; });
+  await p.click('.is-open [data-action="mark"]');
+  await p.waitForTimeout(200);
+  check((await p.textContent(".is-open .mb-hook-time")) === "0:41.3", "Mark hook uses Apple Music's play position");
+
+  await p.click('[data-action="stop"]');
+  await p.waitForTimeout(600);
+
+  // Game: Whistle starts the Apple Music song at its hook.
+  await p.click('[data-action="view"][data-id="game"]');
+  await p.evaluate(() => { window.__apple.queue.length = 0; window.__apple.stops = 0; });
+  await p.click('[data-action="moment"][data-id="whistle"]');
+  await p.waitForTimeout(400);
+
+  const queued = await p.evaluate(() => window.__apple.queue[0]);
+
+  check(queued && queued.song === "111", "Whistle asks Apple Music for the right song");
+  check(queued && queued.startTime === 41.3 && queued.startPlaying === true, "and starts it at the hook, playing");
+  check(/Whistle/.test(await p.textContent("#now-line")) && /Apple Song One/.test(await p.textContent("#now-line")), "the footer shows the Apple Music song");
+
+  await p.click('[data-action="stop"]');
+  await p.waitForTimeout(600);
+  check((await p.evaluate(() => window.__apple.stops)) === 1, "STOP stops Apple Music");
+  check(/Nothing playing/.test(await p.textContent("#now-line")), "and clears the footer");
+
+  // A song file and an Apple Music song never play together.
+  await p.click('[data-action="view"][data-id="setup"]');
+
+  await p.setInputFiles("#mb-file", [{
+    name: "01 File Song.wav",
+    mimeType: "audio/wav",
+    buffer: tone(60, 300)
+  }]);
+
+  await p.waitForFunction(() => document.querySelector(".mb-msg") && /Added 1 song/.test(document.querySelector(".mb-msg").textContent));
+  await p.click('.mb-row:has-text("File Song")');
+  await p.click('.is-open [data-action="set-moment"][data-value="goal"]');
+
+  await p.click('[data-action="view"][data-id="game"]');
+  await p.click('[data-action="moment"][data-id="whistle"]');
+  await p.waitForTimeout(400);
+  await p.click('[data-action="moment"][data-id="goal"]');
+  await p.waitForTimeout(1500);
+  check(/File Song/.test(await p.textContent("#now-line")), "a song file takes over from Apple Music");
+  check((await p.evaluate(() => window.__apple.stops)) === 2, "and Apple Music is stopped first");
+
+  await p.click('[data-action="moment"][data-id="whistle"]');
+  await p.waitForTimeout(1500);
+  check(/Apple Song One/.test(await p.textContent("#now-line")), "Apple Music takes over from a song file");
+  check(await p.locator(".mb-tile.is-playing").count() === 1, "only one tile shows as playing");
+
+  // Unlinked, an Apple Music song says how to fix it instead of going quiet.
+  await p.click('[data-action="view"][data-id="setup"]');
+  await p.click('[data-action="apple-unlink"]');
+  await p.waitForSelector('[data-action="apple-link"]');
+  await p.click('[data-action="view"][data-id="game"]');
+  await p.click('[data-action="moment"][data-id="whistle"]');
+  await p.waitForSelector(".mb-msg-error");
+  check(/isn't linked.*Link Apple Music/.test(await p.textContent(".mb-msg-error")), "an unlinked phone names the fix");
+
+  await p.click('[data-action="view"][data-id="setup"]');
+  await p.screenshot({ path: path.join(__dirname, "out", "music-apple-setup.png"), fullPage: true });
+
+  check(errors.length === 0, "no page errors" + (errors.length ? ": " + errors.join(" | ") : ""));
+
+  await browser.close();
+}
+
 (async () => {
   fs.mkdirSync(path.join(__dirname, "out"), { recursive: true });
 
@@ -331,6 +538,7 @@ async function page(base) {
   try {
     await unit();
     await page(base);
+    await applePage(base);
   } finally {
     server.close();
   }

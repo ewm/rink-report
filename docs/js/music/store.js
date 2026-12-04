@@ -4,6 +4,8 @@
  * Two stores so editing a song's hook never rewrites its audio:
  *   songs  { id, name, moment, start, length, addedAt }   small, edited often
  *   audio  { id, blob }                                   big, written once
+ * Apple Music songs are rows in `songs` with source "apple" and an appleId,
+ * and have no row in `audio`.
  * plus `players` (jersey number -> song id) under the "settings" store.
  *
  * Concept-test version: everything lives on this one phone. The plan moves
@@ -128,6 +130,47 @@ export async function addSong(file, title) {
   }));
 
   return true;
+}
+
+/**
+ * Saves songs picked from an Apple Music playlist. Only the details are
+ * kept; the sound comes from Apple Music when the song is played. A song
+ * already on the board is skipped.
+ *
+ * @param {Array<{appleId: string, name: string, artist: string, seconds: number}>} tracks
+ * @returns {Promise<number>} how many were new
+ */
+export async function addAppleSongs(tracks) {
+  const base = Date.now();
+  let added = 0;
+
+  for (let i = 0; i < tracks.length; i++) {
+    const id = "apple|" + tracks[i].appleId;
+    const existing = await run("songs", "readonly", (s) => s.get(id));
+
+    if (existing) {
+      continue;
+    }
+
+    await run("songs", "readwrite", (s) => s.put({
+      id,
+      source: "apple",
+      appleId: tracks[i].appleId,
+      name: tracks[i].name,
+      artist: tracks[i].artist,
+      seconds: tracks[i].seconds,
+      moment: "",
+      start: 0,
+      length: 0,
+
+      // One millisecond apart so the songs keep their playlist order.
+      addedAt: base + i
+    }));
+
+    added++;
+  }
+
+  return added;
 }
 
 /**

@@ -2,8 +2,10 @@
  * The music board: Game, Setup and Players screens.
  *
  * Rendering is one innerHTML write per screen; every button carries a
- * data-action and one click handler on #app routes it. The audio lives in
- * player.js, the saved songs in store.js, the moment rules in moments.js.
+ * data-action and one click handler on #app routes it. Song files play
+ * through player.js and Apple Music through apple.js, with deck.js picking
+ * between them. The saved songs are in store.js, the moment rules in
+ * moments.js.
  */
 
 import {
@@ -19,7 +21,9 @@ import {
 } from "./moments.js";
 
 import * as store from "./store.js";
+import * as apple from "./apple.js";
 import { FilePlayer } from "./player.js";
+import { Deck } from "./deck.js";
 
 const app = document.getElementById("app");
 
@@ -32,10 +36,16 @@ const state = {
   lastPlayed: {},      // moment id -> song id, for rotation
   armedDelete: null,   // id waiting for its second "delete" tap
   message: null,       // { kind: "error" | "info", text }
-  adding: null         // "Saving 3 of 19..." while files are being stored
+  adding: null,        // "Saving 3 of 19..." while files are being stored
+  apple: "off",        // "off" (no key in config.js), "loading", "failed", "ready" (not signed in), "linked"
+  appleBusy: null,     // "Signing in..." while Apple Music is working
+  playlists: null      // the Apple Music playlists, while the picker sheet is open
 };
 
-const player = new FilePlayer(store.getAudio, () => render());
+const player = new Deck(
+  new FilePlayer(store.getAudio, () => render()),
+  new apple.ApplePlayer(() => render())
+);
 
 /** Small line icons, drawn in the current text color. */
 const ICON = {
@@ -142,6 +152,7 @@ function render() {
       ${state.view === "players" ? playersView(now) : ""}
     </main>
     ${state.goalSheet ? goalSheet() : ""}
+    ${state.playlists ? playlistSheet() : ""}
     <footer class="mb-now${now ? " is-live" : ""}">
       <div class="mb-progress"><span id="now-bar"></span></div>
       <div class="mb-now-row">
@@ -297,9 +308,81 @@ function setupView(now) {
       <label class="mb-btn mb-btn-primary mb-wide" for="mb-file">
         ${ICON.plus}<span>${state.adding ? esc(state.adding) : "Add songs"}</span>
       </label>
-      <p class="mb-hint">${state.songs.length} ${state.songs.length === 1 ? "song" : "songs"} on this phone. MP3s and iTunes purchases work. Songs downloaded in Apple Music won't open here.</p>
+      <p class="mb-hint">${state.songs.length} ${state.songs.length === 1 ? "song" : "songs"} on this phone. MP3s and iTunes purchases work as files. Songs downloaded in Apple Music won't open as files; link Apple Music below for those.</p>
     </section>
+    ${appleBlock()}
     ${groups.join("")}
+  `;
+}
+
+/**
+ * The Apple Music part of Setup: link the account, then add songs from a
+ * playlist. What it shows depends on state.apple.
+ *
+ * @returns {string}
+ */
+function appleBlock() {
+  const busy = state.appleBusy ? esc(state.appleBusy) : "";
+
+  if (state.apple === "linked") {
+    return `
+      <section class="mb-apple">
+        <p class="mb-apple-status"><span class="mb-dot"></span>Apple Music is linked</p>
+        <button class="mb-btn mb-wide" data-action="apple-playlists"${busy ? " disabled" : ""}>
+          ${ICON.plus}<span>${busy || "Add from a playlist"}</span>
+        </button>
+        <button class="mb-link mb-link-quiet" data-action="apple-unlink">Unlink Apple Music</button>
+      </section>
+    `;
+  }
+
+  const hints = {
+    off: "Apple Music is off: this team has no Apple key yet. The key comes from a paid Apple Developer account and goes in config.js as appleMusic.token.",
+    loading: "Getting Apple Music ready...",
+    failed: "Apple Music didn't load. Tap the button to try again.",
+    ready: "Sign in with the Apple Music account that has the team playlist. Needs an active subscription."
+  };
+
+  const canTap = state.apple === "ready" || state.apple === "failed";
+
+  return `
+    <section class="mb-apple">
+      <button class="mb-btn mb-wide" data-action="apple-link"${canTap && !busy ? "" : " disabled"}>
+        <span>${busy || "Link Apple Music"}</span>
+      </button>
+      <p class="mb-hint">${hints[state.apple]}</p>
+    </section>
+  `;
+}
+
+/**
+ * The sheet that lists Apple Music playlists. Tapping one adds its songs.
+ *
+ * @returns {string}
+ */
+function playlistSheet() {
+  const rows = state.playlists.map((p) => `
+    <button class="mb-row" data-action="apple-import" data-id="${esc(p.id)}" data-name="${esc(p.name)}">
+      <span class="mb-row-text">
+        <span class="mb-row-name">${esc(p.name)}</span>
+      </span>
+      <span class="mb-chev">${ICON.plus}</span>
+    </button>
+  `);
+
+  const body = rows.length
+    ? `<div class="mb-sheet-list">${rows.join("")}</div>`
+    : `<p class="mb-quiet">This Apple Music account has no playlists in its library. Add the team playlist to your library in the Music app, then come back.</p>`;
+
+  return `
+    <div class="mb-scrim" data-action="close-playlists"></div>
+    <div class="mb-sheet" role="dialog" aria-label="Pick a playlist">
+      <span class="mb-grab"></span>
+      <h2 class="mb-sheet-title">Pick a playlist</h2>
+      <p class="mb-quiet">Every song in it is added to Setup. Songs already here are skipped.</p>
+      ${body}
+      <button class="mb-btn mb-btn-ghost mb-wide" data-action="close-playlists">Cancel</button>
+    </div>
   `;
 }
 
@@ -348,9 +431,11 @@ function songRow(s, now) {
   const open = state.open === s.id;
   const playingThis = now && now.song.id === s.id && !now.playerKey;
 
+  const from = s.source === "apple" ? " · Apple Music" : "";
+
   const meta = s.moment
-    ? `${hookClock(s.start)} · ${lengthWords(s.length, s.moment)}`
-    : "Tap to set up";
+    ? `${hookClock(s.start)} · ${lengthWords(s.length, s.moment)}${from}`
+    : `Tap to set up${from}`;
 
   const head = `
     <button class="mb-row${open ? " is-open" : ""}" data-action="open" data-id="${esc(s.id)}">
@@ -572,6 +657,108 @@ async function addFiles(files) {
 }
 
 /**
+ * Loads Apple Music in the background when the team has a key, so the
+ * Link button can open Apple's sign-in window straight from the tap.
+ */
+async function startApple() {
+  const token = apple.appleConfig().token;
+
+  if (token === "") {
+    state.apple = "off";
+    return;
+  }
+
+  state.apple = "loading";
+  render();
+
+  try {
+    await apple.loadKit(token);
+    state.apple = apple.isLinked() ? "linked" : "ready";
+    render();
+  } catch (e) {
+    state.apple = "failed";
+    say("error", e.message);
+  }
+}
+
+/**
+ * Signs in to Apple Music from the Link button.
+ */
+async function linkApple() {
+  if (state.apple === "failed") {
+    await startApple();
+    return;
+  }
+
+  state.appleBusy = "Signing in...";
+  render();
+
+  try {
+    await apple.link();
+    state.apple = "linked";
+    state.appleBusy = null;
+    say("info", "Apple Music is linked. Tap Add from a playlist to bring songs in.");
+  } catch (e) {
+    state.appleBusy = null;
+    say("error", e.message);
+  }
+}
+
+/**
+ * Opens the playlist picker.
+ */
+async function openPlaylists() {
+  state.appleBusy = "Reading playlists...";
+  render();
+
+  try {
+    state.playlists = await apple.playlists();
+    state.appleBusy = null;
+    render();
+  } catch (e) {
+    state.appleBusy = null;
+    say("error", e.message);
+  }
+}
+
+/**
+ * Adds every song from one Apple Music playlist to the board.
+ *
+ * @param {string} playlistId
+ * @param {string} name the playlist's name, for the message
+ */
+async function importPlaylist(playlistId, name) {
+  state.playlists = null;
+  state.appleBusy = "Adding songs...";
+  render();
+
+  try {
+    const tracks = await apple.playlistSongs(playlistId);
+    const added = await store.addAppleSongs(tracks);
+    const skipped = tracks.length - added;
+
+    state.songs = await store.allSongs();
+    state.appleBusy = null;
+
+    if (tracks.length === 0) {
+      say("error", `Apple Music returned no songs for "${name}". Open it in the Music app and check it has songs.`);
+      return;
+    }
+
+    let text = `Added ${added} ${added === 1 ? "song" : "songs"} from "${name}".`;
+
+    if (skipped > 0) {
+      text += ` ${skipped} were already here.`;
+    }
+
+    say("info", text);
+  } catch (e) {
+    state.appleBusy = null;
+    say("error", e.message);
+  }
+}
+
+/**
  * Updates one song's details and saves them.
  *
  * @param {string} id
@@ -655,6 +842,20 @@ async function onClick(event) {
     await playMoment("goal");
   } else if (action === "close-goal") {
     state.goalSheet = false;
+    render();
+  } else if (action === "apple-link") {
+    await linkApple();
+  } else if (action === "apple-unlink") {
+    await player.stop();
+    await apple.unlink();
+    state.apple = "ready";
+    say("info", "Apple Music is unlinked. The songs stay in Setup but won't play until you link again.");
+  } else if (action === "apple-playlists") {
+    await openPlaylists();
+  } else if (action === "apple-import") {
+    await importPlaylist(id, el.dataset.name);
+  } else if (action === "close-playlists") {
+    state.playlists = null;
     render();
   } else if (action === "open") {
     state.open = state.open === id ? null : id;
@@ -850,6 +1051,8 @@ async function boot() {
 
   setInterval(tick, 250);
   render();
+
+  startApple();
 }
 
 boot();

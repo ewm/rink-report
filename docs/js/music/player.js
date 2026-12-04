@@ -1,22 +1,22 @@
 /**
  * Plays one song at a time from a start point, with fades.
  *
- * This is the one piece that changes when the board moves to Apple Music:
- * swap this file for one built on MusicKit that has the same methods
- * (unlock, play, fadeOut, stop, preview, position) and nothing else moves.
+ * This is the player for song files saved on the phone. ApplePlayer in
+ * apple.js has the same methods (unlock, play, fadeOut, stop, preview,
+ * position, duration); deck.js picks between the two for each song.
  *
  * Fades go through the Web Audio API because iPhone Safari ignores
  * audio.volume (it is read-only on iOS).
  */
 
 /** Seconds to fade out the old song when a new button is tapped. */
-const SWITCH_FADE = 0.7;
+export const SWITCH_FADE = 0.7;
 
 /** Seconds to fade out when STOP is tapped. */
-const STOP_FADE = 0.3;
+export const STOP_FADE = 0.3;
 
 /** Seconds to fade out when a song reaches its length on its own. */
-const END_FADE = 2;
+export const END_FADE = 2;
 
 /** Seconds to fade in, so the hook doesn't start with a click. */
 const START_FADE = 0.08;

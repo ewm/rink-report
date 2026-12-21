@@ -864,9 +864,10 @@ pass to the coach. `model/coach.js` works the numbers out,
 - Penalty minutes per game.
 - A month-by-month table, once there are two months to compare.
 
-Results come from the Schedule tab, our finished games with scrimmages left
-out, the same as the standings. Scoring comes from the Player Stats tab: the
-season totals, and the game log for the last five games.
+Results come from the Schedule tab: every finished game of ours, scrimmages
+included (Eric's call, December 21, 2026). Only the league line leaves
+scrimmages out, the same as the standings. Scoring comes from the Player
+Stats tab: the season totals, and the game log for the last five games.
 
 **It names no player.** The staff page hides the card but does not protect
 it: anyone who knows the address sees everything. So the card only says

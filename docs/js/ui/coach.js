@@ -126,7 +126,7 @@ function points(sum) {
         sum.league.ga +
         " against. The other " +
         count(a.gp - sum.league.gp, "game") +
-        " were showcases and tournaments."
+        " were showcases, tournaments and scrimmages."
     );
   }
 
@@ -417,7 +417,7 @@ function coachText() {
   });
 
   lines.push("");
-  lines.push("Scrimmages are left out. Team numbers only.");
+  lines.push("Scrimmages count, except in league play. Team numbers only.");
 
   return lines.join("\n");
 }

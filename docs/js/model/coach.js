@@ -30,20 +30,33 @@ var MONTHS = [
 var RECENT = 5;
 
 /**
- * Our finished games that count for something, oldest first.
+ * Our finished games, oldest first.
  *
- * Scrimmages are left out, the same as the standings leave them out.
- * Showcase, tournament and bracket games stay in: they are real games and
- * the coach wants to see them.
+ * Scrimmages are in, along with showcase, tournament and bracket games:
+ * the coach wants every game the team played. Only the league line leaves
+ * scrimmages out (see leagueGames).
  *
  * @returns {Object[]}
  */
 function ourGames() {
   var games = (state.data.games || []).filter(function (g) {
-    return isOurs(g) && played(g) && !isExhibition(g);
+    return isOurs(g) && played(g);
   });
 
   return games.slice().sort(bySlot);
+}
+
+/**
+ * The league games out of a list of ours: no event, and not a scrimmage.
+ * This matches what the standings count.
+ *
+ * @param {Object[]} games
+ * @returns {Object[]}
+ */
+function leagueGames(games) {
+  return games.filter(function (g) {
+    return !g.event && !isExhibition(g);
+  });
 }
 
 /**
@@ -284,9 +297,7 @@ function coachSummary() {
     return null;
   }
 
-  var league = games.filter(function (g) {
-    return !g.event;
-  });
+  var league = leagueGames(games);
 
   return {
     through: games[games.length - 1].date,

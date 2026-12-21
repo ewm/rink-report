@@ -1720,7 +1720,7 @@ const PASS = 'test-pass-123';
                rows:[...c.querySelectorAll('tbody tr')].map(tr=>[...tr.children].map(td=>td.textContent).join('|')) };
     });
     ok(lc.items[0]==='Record 4-2-0 in 6 games. Goals 28 for, 16 against (+12).', 'the league win joins the record: '+lc.items[0]);
-    ok(lc.items.includes('League play: 1-0-0, 6 for and 2 against. The other 5 games were showcases and tournaments.'), 'league play gets its own line');
+    ok(lc.items.includes('League play: 1-0-0, 6 for and 2 against. The other 5 games were showcases, tournaments and scrimmages.'), 'league play gets its own line');
     ok(lc.rows.length===2 && lc.rows[0]==='August|5|3-2-0|4.4|2.8' && lc.rows[1]==='September|1|1-0-0|6|2', 'month table, August then September: '+lc.rows.join(' / '));
     await L.ctx.close();
   }
@@ -1753,7 +1753,7 @@ const PASS = 'test-pass-123';
     ok(txt.indexOf('\nPRACTICE IDEAS\nSkating and skills. Week of Mon Sep 7: backward skating.')!==-1, 'copied text opens the practice ideas with the weekly warm-up');
     ok(txt.indexOf('   - Backward crossovers (skating): ')!==-1 && txt.indexOf('   - Pivot and pass (puck skills): ')!==-1, 'copied warm-up drills carry their skating or puck tag');
     ok(txt.indexOf('\n1. Cut the penalties. 4.8 penalty minutes a game.\n')!==-1, 'copied text carries the numbered focus areas');
-    ok(/Scrimmages are left out\. Team numbers only\.$/.test(txt), 'copied text still ends with the footnote');
+    ok(/Scrimmages count, except in league play\. Team numbers only\.$/.test(txt), 'copied text still ends with the footnote');
 
     // The picker on its own, with made-up summaries.
     const t = await r.page.evaluate(async ()=>{
